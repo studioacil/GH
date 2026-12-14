@@ -78,6 +78,7 @@ GH/
 | `garantieHoraire.sort.v6.<profil>` | critère de tri de l'historique |
 | `garantieHoraire.bonus.v6.<profil>` | **GH réelle + bonus** saisis à la main (total, remplace l'estimation), par période : `{ "2026-10": 555.14 }` (case cliquable « GH réelle + Bonus — saisir », affiche `- €` si rien saisi) |
 | `garantieHoraire.invoices.v1.<profil>` | factures client (export « driver-to-rider invoice »), agrégées par semaine de facture (lundi de `DateFacture`) : `{ "2026-08-03": { brut, net, taxe, n } }` — `brut` = MontantBrut **TTC réellement facturé** |
+| `garantieHoraire.cagnotte.v1.<profil>` | cagnotte de temps du chrono « Cagnotte » : `{ "sec": -320, "period": "2026-12" }` (remise à zéro quand la période change) |
 | `garantieHoraire.incentives.v1.<profil>` | bonus par course (export « driver_payments », lignes `intermediary.incentive.*`), indexés par `request_timestamp_local` normalisé : `{ "2026-11-21T22:46:30": 4.5 }` |
 | `gh.accounts.v1` | comptes : `{ id, contactHash, pseudo, mode, createdAt }` |
 | `gh.session.v1` | session active `{ accountId }` ou `{ local: true }` (mode sans compte) |
@@ -137,6 +138,17 @@ dans les réglages ne fait que pré-sélectionner le bouton de lancement par dé
 Chaque course de l'historique est **modifiable** (prix + durée de chaque phase, en
 min + sec) pour corriger les fautes de frappe.
 
+- **Chrono « Cagnotte » (3ᵉ mode du chrono, à côté de Temps et Euro)** : pendant une vraie course,
+  le centre de l'anneau affiche un compte à rebours = **budget de la course + cagnotte − temps écoulé**.
+  Budget = `prix × 3600 / seuil`, le seuil étant choisi par le chauffeur : **jusqu'au rouge** (GH, 30 €/h)
+  ou **jusqu'au noir** (seuil noir, 22,50 €/h). Au « Terminer & enregistrer », ce qui reste (ou ce qui
+  a été dépassé, en négatif) devient la nouvelle cagnotte et s'ajoute au chrono de la course suivante.
+  Exemple : cagnotte +8:00, course à 10 € jusqu'au noir → 26:40 + 8:00 = 34:40 ; course finie en 40:00
+  → cagnotte −5:20. La cagnotte est affichée **en haut à gauche** (écrans Course et Chrono) ; un appui
+  ouvre une feuille pour la corriger (−5/−1/+1/+5 min), choisir le seuil, ou la remettre à zéro.
+  Remise à zéro automatique à chaque nouvelle période (mois en VTC, semaine en livreur). Annuler une
+  course ne touche pas la cagnotte. Stockage : `garantieHoraire.cagnotte.v1.<profil>` = `{ sec, period }`,
+  seuil dans `settings.cagSeuil` (`"rouge"` | `"noire"`, défaut noire).
 - **Chrono inversé par zone** : sur l'écran Course, prix saisi → boutons ⏳ 💎/⭐/🟢/🔺/💀 avec le temps restant dans la zone → compte à rebours, bip à chaque seuil franchi vers le bas. Minuteur pur, rien d'enregistré.
 
 ### 3.5 Sons

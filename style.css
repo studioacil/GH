@@ -454,3 +454,19 @@ body.locked .tabbar { display: none !important; }
 .ihTitle { font-weight: 700; font-size: .9rem; }
 .ihText { margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.45; }
 
+
+/* ============ Cagnotte de temps (3e mode du chrono) ============ */
+.navLeft { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cagChip { color: var(--text); font-variant-numeric: tabular-nums; min-height: 32px; cursor: pointer; font-family: inherit; }
+.cagChip.neg .cagVal { color: var(--z-rouge); }
+.cagSheet { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+.cagPanel { width: min(480px, 100%); background: var(--bg); border: 1px solid var(--hairline); border-radius: 26px 26px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+.cagHead { display: flex; justify-content: space-between; align-items: center; font-size: 1.05rem; }
+.cagBig { font-size: 2.6rem; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+.cagBig.neg { color: var(--z-rouge); }
+.cagHelp { margin: 0; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+.cagAdjust .segBtn { flex: 1; min-height: 44px; }
+.chronoSeg { max-width: 420px; }
+.clock.cagNeg .cMin::before { content: "−"; }
+#cagSeuilSeg .segBtn { display: block; flex: 1; text-align: center; min-height: 44px; line-height: 1.3; }
+.cagSeuilVal { display: block; font-size: .8em; opacity: .85; }

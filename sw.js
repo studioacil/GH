@@ -1,6 +1,6 @@
 /* GH — service worker : cache « app shell » en cache-first pour fonctionner hors-ligne.
    Incrémenter CACHE à chaque déploiement (les anciens caches sont purgés au activate). */
-const CACHE = 'gh-shell-v6'; // v6 : module OCR supprimé (plus de vendor à pré-cacher)
+const CACHE = 'gh-shell-v7'; // v7 : chrono « Cagnotte » (3e mode)
 const SHELL = [
   './',
   './index.html',

@@ -190,7 +190,7 @@
   <!-- ============ COURSE ============ -->
   <section class="screen active" id="view-course">
     <header class="nav">
-      <div class="brand">GH</div>
+      <div class="navLeft"><div class="brand">GH</div><button type="button" class="chip cagChip" title="Cagnotte de temps — appuyer pour modifier"><svg class="ico"><use href="#i-clock"/></svg> <span class="cagVal">+0:00</span></button></div>
       <div class="navRight">
         <button type="button" class="chip chipLive hidden" title="Chrono en cours — revenir au chrono"><svg class="ico"><use href="#i-clock"/></svg> <span class="clk">00:00</span></button>
         <span class="chip demoBadge hidden">DÉMO ×10</span>
@@ -215,7 +215,7 @@
   <!-- ============ CHRONO ============ -->
   <section class="screen" id="view-chrono">
     <header class="nav">
-      <div class="brand">GH</div>
+      <div class="navLeft"><div class="brand">GH</div><button type="button" class="chip cagChip" title="Cagnotte de temps — appuyer pour modifier"><svg class="ico"><use href="#i-clock"/></svg> <span class="cagVal">+0:00</span></button></div>
       <div class="navRight">
         <button type="button" class="chip chipLive hidden" title="Chrono en cours"><svg class="ico"><use href="#i-clock"/></svg> <span class="clk">00:00</span></button>
         <span class="chip chipPlat" id="chronoPlat"></span>
@@ -226,6 +226,7 @@
     <div class="seg2 chronoSeg">
       <button class="segBtn on" id="segTime"><svg class="ico"><use href="#i-clock"/></svg> Temps</button>
       <button class="segBtn" id="segEuro"><svg class="ico"><use href="#i-euro"/></svg> Euro</button>
+      <button class="segBtn" id="segCag" title="Compte à rebours : temps de la course + cagnotte"><svg class="ico"><use href="#i-clock"/></svg> Cagnotte</button>
     </div>
 
     <div class="ringWrap" id="ringWrap">
@@ -371,6 +372,7 @@
       </div></label>
       <label class="fld"><span>Vitesse de démo (×)</span><input id="setDemoMul" class="inpGlass" type="number" inputmode="numeric" min="1" max="1000" step="1" /></label>
       <label class="fld"><span>Chrono inversé par zone : lance un compte à rebours depuis le seuil de la zone choisie (Course → « ⏳ » sous le prix).</span></label>
+      <label class="fld"><span>Cagnotte de temps : pendant une course, bouton « Cagnotte » sur le chrono (à côté de Temps et Euro). Le temps restant, ou dépassé, est reporté sur la course suivante. Appuyer sur la cagnotte en haut à gauche pour la corriger.</span></label>
       <label class="fld"><span>Plateformes actives (boutons chrono)</span><div class="seg2 segWrap" id="platformToggles"></div></label>
       <label class="fld"><span>Approche importée (CSV lifetime)</span><div class="seg2 segCompact" id="approcheSeg">
         <button type="button" class="segBtn" data-app="eta" title="Approche estimée = min(begintrip − request, eta)">ETA</button>
@@ -402,6 +404,26 @@
     <button class="tab" data-scr="view-analyse"><span class="tabIco"><svg class="ico"><use href="#i-chart"/></svg></span><span>Analyse</span></button>
     <button class="tab" data-scr="view-settings"><span class="tabIco"><svg class="ico"><use href="#i-sliders"/></svg></span><span>Réglages</span></button>
   </nav>
+
+  <!-- ============ CAGNOTTE DE TEMPS (feuille de réglage) ============ -->
+  <div class="cagSheet hidden" id="cagSheet" role="dialog" aria-modal="true" aria-labelledby="cagSheetTitle">
+    <div class="cagPanel">
+      <div class="cagHead"><b id="cagSheetTitle">Cagnotte de temps</b><button type="button" class="chipBtn" id="cagClose" aria-label="Fermer"><svg class="ico"><use href="#i-x"/></svg></button></div>
+      <div class="cagBig" id="cagBig">+0:00</div>
+      <p class="cagHelp">Temps gagné (ou perdu) sur les courses précédentes par rapport au seuil choisi. Il s'ajoute au chrono « Cagnotte » de la course suivante. Remise à zéro automatique au début de chaque <span id="cagPeriodWord">mois</span>.</p>
+      <div class="seg2 cagAdjust">
+        <button type="button" class="segBtn" data-cag-add="-300">−5 min</button>
+        <button type="button" class="segBtn" data-cag-add="-60">−1 min</button>
+        <button type="button" class="segBtn" data-cag-add="60">+1 min</button>
+        <button type="button" class="segBtn" data-cag-add="300">+5 min</button>
+      </div>
+      <label class="fld"><span>Seuil du chrono « Cagnotte »</span><div class="seg2" id="cagSeuilSeg">
+        <button type="button" class="segBtn" data-cag-seuil="rouge">Jusqu'au rouge <span class="cagSeuilVal" id="cagSeuilRouge">30 €/h</span></button>
+        <button type="button" class="segBtn" data-cag-seuil="noire">Jusqu'au noir <span class="cagSeuilVal" id="cagSeuilNoire">22,5 €/h</span></button>
+      </div></label>
+      <button type="button" class="cta ctaGhost" id="cagReset">Remettre la cagnotte à zéro</button>
+    </div>
+  </div>
 
   <div class="toast" id="toast"></div>
   <script src="vendor/tesseract/tesseract.min.js"></script>

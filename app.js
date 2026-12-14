@@ -12,6 +12,7 @@ const LS_RIDES_PREFIX = 'garantieHoraire.rides.v6.';
 const LS_BONUS_PREFIX = 'garantieHoraire.bonus.v6.';
 const LS_INVOICES_PREFIX = 'garantieHoraire.invoices.v1';
 const LS_INCENTIVES_PREFIX = 'garantieHoraire.incentives.v1';
+const LS_CAG_PREFIX = 'garantieHoraire.cagnotte.v1.'; // cagnotte de temps : { sec, period }
 const IMPORT_MIN_DATE = new Date('2020-01-01T00:00:00'); // plancher absolu à l'import
 // Import depuis le DAY ONE : plus de fenêtre glissante de 24 mois, on prend tout depuis le 01/01/2020.
 function importMinDate() {
@@ -42,7 +43,7 @@ const MODES = {
 // Plateformes actives par défaut (boutons chrono) : Uber en VTC, Uber Eats en livreur.
 // Réglables dans Réglages → « Plateformes actives » (stocké dans settings.platformsOn).
 const DEFAULT_PLATFORMS_ON = { vtc: ['uber'], livreur: ['ubereats'] };
-const DEFAULT_SETTINGS = Object.assign({ mode: 'vtc', platform: 'uber', theme: 'auto', sons: true, approcheMode: 'moyenne', demoOn: false, demoMul: 10, platformsOn: { vtc: ['uber'], livreur: ['ubereats'] } }, MODES.vtc);
+const DEFAULT_SETTINGS = Object.assign({ mode: 'vtc', platform: 'uber', theme: 'auto', sons: true, approcheMode: 'moyenne', demoOn: false, demoMul: 10, cagSeuil: 'noire', platformsOn: { vtc: ['uber'], livreur: ['ubereats'] } }, MODES.vtc);
 
 // 5 zones : ⬛ noire < seuilNoir · 🟥 rouge < GH · 🟢 verte < seuilEtoile · ⭐ étoile < seuilDouble · 💎 diamant ≥ seuilDouble
 const ZONES = [
@@ -168,6 +169,50 @@ function importInvoicesFileFn(file) {
    Jointure par timestamp : recognize_timestamp_local == request_timestamp_local de la course.
    Stockage : garantieHoraire.incentives.v1.<profil> = { "2026-11-21T22:46:30": 4.5 } */
 function loadIncentives() { try { return JSON.parse(localStorage.getItem(LS_INCENTIVES_PREFIX + '.' + profile) || '{}') || {}; } catch (e) { return {}; } }
+/* ================= Cagnotte de temps =================
+   3e mode du chrono (à côté de Temps et Euro). Pour un prix P et un seuil choisi
+   (rouge = GH, noir = seuil noir), la course « dispose » de P × 3600 / seuil secondes.
+   Le chrono « Cagnotte » affiche ce budget + la cagnotte − le temps écoulé.
+   À l'enregistrement de la course, ce qui reste (positif ou négatif) devient la
+   nouvelle cagnotte et s'ajoute à la course suivante. Remise à zéro automatique
+   à chaque nouvelle période (mois en VTC, semaine en livreur) ; modifiable à la main. */
+function currentPeriod() { return periodKey(new Date().toISOString()); }
+function loadCag() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(LS_CAG_PREFIX + profile) || 'null'); } catch (e) { o = null; }
+  const per = currentPeriod();
+  if (!o || typeof o.sec !== 'number' || !Number.isFinite(o.sec) || o.period !== per) o = { sec: 0, period: per };
+  return o;
+}
+function saveCag(sec) {
+  const o = { sec: Math.round(sec), period: currentPeriod() };
+  try { localStorage.setItem(LS_CAG_PREFIX + profile, JSON.stringify(o)); } catch (e) { /* ignore */ }
+  renderCag();
+  return o.sec;
+}
+function cagSeuil() { return settings.cagSeuil === 'rouge' ? 'rouge' : 'noire'; }
+// Budget de temps (s) d'une course : temps avant d'entrer dans le rouge (seuil = GH) ou dans le noir.
+function cagBudget(price) {
+  const st = seuilsTemps(price);
+  return cagSeuil() === 'rouge' ? st.verte : st.rouge;
+}
+function fmtCag(sec) { return (sec < 0 ? '−' : '+') + fmtClock(sec); }
+function renderCag() {
+  const c = loadCag();
+  document.querySelectorAll('.cagChip').forEach((b) => {
+    const v = b.querySelector('.cagVal');
+    if (v) v.textContent = fmtCag(c.sec);
+    b.classList.toggle('neg', c.sec < 0);
+  });
+  const big = document.getElementById('cagBig');
+  if (big) { big.textContent = fmtCag(c.sec); big.classList.toggle('neg', c.sec < 0); }
+  const w = document.getElementById('cagPeriodWord');
+  if (w) w.textContent = modeOf() === 'livreur' ? 'semaine' : 'mois';
+  const r = document.getElementById('cagSeuilRouge'), n = document.getElementById('cagSeuilNoire');
+  if (r) r.textContent = fmtNum(settings.rate, settings.rate % 1 ? 2 : 0) + ' €/h';
+  if (n) n.textContent = fmtNum(seuilNoir(), seuilNoir() % 1 ? 2 : 0) + ' €/h';
+  document.querySelectorAll('#cagSeuilSeg .segBtn').forEach((b) => b.classList.toggle('on', b.dataset.cagSeuil === cagSeuil()));
+}
 function saveIncentives(o) { try { localStorage.setItem(LS_INCENTIVES_PREFIX + '.' + profile, JSON.stringify(o)); } catch (e) { /* ignore */ } }
 function incentiveKey(ts) { return String(ts || '').replace(' ', 'T').slice(0, 19); }
 function applyPaymentsCSV(text) {
@@ -332,7 +377,7 @@ const themeChip = $('themeChip'), profileName = $('profileName'), profileSelHead
 const headerSub = $('headerSub');
 const priceInput = $('priceInput'), zonePills = $('zonePills'), startBtns = $('startBtns');
 const chronoPlat = $('chronoPlat');
-const segTime = $('segTime'), segEuro = $('segEuro');
+const segTime = $('segTime'), segEuro = $('segEuro'), segCag = $('segCag');
 const ring = $('ring'), ringProgress = $('ringProgress'), clockEl = $('clock'), clockMin = $('clockMin'), clockSec = $('clockSec');
 const euroCenter = $('euroCenter'), euroInt = $('euroInt'), euroDec = $('euroDec');
 const clockZone = $('clockZone'), orbiter = $('orbiter'), orbDot = $('orbDot'), ringMarks = $('ringMarks');
@@ -376,7 +421,6 @@ function showView(name) {
   Object.keys(views).forEach((k) => views[k].classList.toggle('active', k === name));
   document.querySelectorAll('#tabbar .tab').forEach((t) => t.classList.toggle('active', t.dataset.scr === 'view-' + name));
   if (name === 'analyse') renderAnalyse();
-  if (name === 'course') prewarmOCR(); // moteur OCR chaud pour une analyse d'offre < 10 s
 }
 document.querySelectorAll('#tabbar .tab').forEach((t) => t.addEventListener('click', () => {
   const name = t.dataset.scr.replace('view-', '');
@@ -439,6 +483,7 @@ function renderStartButtons() {
   }).join('');
 }
 function updateCourse() {
+  renderCag();
   const p = currentPrice();
   document.querySelectorAll('#startBtns .cta').forEach((b) => { b.disabled = p === null; });
   renderRevRow();
@@ -545,12 +590,14 @@ const timer = {
   seuils: null, lastZone: null, lastOverBeep: 0,
   phaseDefs: [], phaseIdx: 0, marks: [],
 };
-let displayMode = 'time'; // 'time' | 'euro'
+let displayMode = 'time'; // 'time' | 'euro' | 'cag' (cagnotte de temps)
 
 function setDisplay(mode) {
-  displayMode = mode === 'euro' ? 'euro' : 'time';
+  displayMode = mode === 'euro' ? 'euro' : (mode === 'cag' ? 'cag' : 'time');
   segTime.classList.toggle('on', displayMode === 'time');
   segEuro.classList.toggle('on', displayMode === 'euro');
+  segCag.classList.toggle('on', displayMode === 'cag');
+  if (displayMode !== 'cag') clockEl.classList.remove('cagNeg');
   // jamais les deux en même temps (style.display, pas l'attribut hidden)
   clockEl.style.display = displayMode === 'euro' ? 'none' : 'flex';
   euroCenter.style.display = displayMode === 'euro' ? 'flex' : 'none';
@@ -591,6 +638,8 @@ function startTimer(price, platform) {
   timer.phaseIdx = 0;
   timer.marks = [];
   timer.startStamp = Date.now();
+  timer.cagStart = loadCag().sec;     // cagnotte au départ de la course
+  timer.cagBudget = cagBudget(price); // temps « autorisé » par le seuil choisi
   const pl = PLATFORMS[timer.platform] || PLATFORMS.uber;
   chronoPlat.innerHTML = ico(pl.icon, 1) + ' ' + pl.label;
   setDisplay(displayMode);
@@ -693,6 +742,15 @@ function tick() {
   clockMin.textContent = String(mm).padStart(2, '0');
   clockSec.textContent = String(ss).padStart(2, '0');
   clockEl.style.color = ZONE_COLORS[zone];
+  if (displayMode === 'cag') {
+    // Chrono « Cagnotte » : budget de la course + cagnotte − temps écoulé (peut passer en négatif)
+    const rest = timer.cagBudget + timer.cagStart - elapsed;
+    const ar = Math.abs(rest);
+    clockMin.textContent = String(Math.floor(ar / 60)).padStart(2, '0');
+    clockSec.textContent = String(Math.floor(ar % 60)).padStart(2, '0');
+    clockEl.classList.toggle('cagNeg', rest < 0);
+    if (rest < 0) clockEl.style.color = ZONE_COLORS.rouge;
+  }
   if (displayMode === 'euro') {
     const ev = elapsed * settings.rate / 3600;
     euroInt.textContent = String(Math.floor(ev));
@@ -714,6 +772,13 @@ function tick() {
   else if (zone === 'rouge') st = zIcon('rouge') + ' Rouge — ' + txF + ' €/h · passage en noire dans ' + fmtClock(Math.max(0, s.rouge - elapsed));
   else st = zIcon('noire') + ' ZONE NOIRE — ' + txF + ' €/h (plancher ' + fmtNum(seuilNoir(), 2) + ' €)';
   statusLine.innerHTML = st;
+  if (displayMode === 'cag') {
+    const rest = timer.cagBudget + timer.cagStart - elapsed;
+    const cible = cagSeuil() === 'rouge' ? 'le rouge' : 'le noir';
+    statusLine.innerHTML = ico('clock', 1) + ' Cagnotte — course ' + fmtClock(timer.cagBudget) + ' ' + (timer.cagStart < 0 ? '− ' : '+ ') +
+      fmtClock(timer.cagStart) + ' de cagnotte · ' + (rest >= 0 ? 'encore <b>' + fmtClock(rest) + '</b> avant ' + cible
+      : '<b>' + fmtClock(rest) + '</b> au-delà ' + (cagSeuil() === 'rouge' ? 'du rouge' : 'du noir') + ' (repris sur la cagnotte)');
+  }
 
   // Phases
   const durs = phaseDurations(elapsed);
@@ -796,6 +861,9 @@ function stopAndSave() {
   if (timer.reverse) { resetTimer(); playSound('stop', 520); showToast('⏳ Chrono inversé arrêté — rien d’enregistré.'); showView('course'); return; }
   const elapsed = Math.max(elapsedNow(), 1);
   const price = timer.price;
+  // Cagnotte de temps : ce qui reste (ou manque) sur le budget de la course est reporté
+  const cagAvant = timer.cagStart || 0;
+  const cagApres = saveCag(cagAvant + (timer.cagBudget || 0) - elapsed);
   const taux = tauxEffectif(price, elapsed);
   const zone = zoneDe(taux);
   const s = timer.seuils;
@@ -828,6 +896,7 @@ function stopAndSave() {
   priceInput.value = '';
   updateCourse();
   showView('course');
+  setTimeout(() => showToast(ico('clock', 1) + ' Cagnotte : ' + fmtCag(cagAvant) + ' → <b>' + fmtCag(cagApres) + '</b> (' + fmtSignedDur(cagApres - cagAvant) + ' sur cette course)'), 2600);
 }
 function cancelTimer() {
   if (!timer.running) return;
@@ -1848,6 +1917,7 @@ function renderProfiles() {
   profileName.textContent = profile;
 }
 function renderSettings() {
+  renderCag();
   const m = modeOf();
   document.querySelectorAll('#modeSeg .segBtn').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
   document.querySelectorAll('#sonsSeg .segBtn').forEach((b) => b.classList.toggle('on', (b.dataset.sons === 'on') === (settings.sons !== false)));
@@ -1930,6 +2000,31 @@ startBtns.addEventListener('click', (e) => {
 });
 segTime.addEventListener('click', () => setDisplay('time'));
 segEuro.addEventListener('click', () => setDisplay('euro'));
+segCag.addEventListener('click', () => setDisplay('cag'));
+// Cagnotte : pastille en haut à gauche → feuille de réglage (± minutes, seuil, remise à zéro)
+const cagSheet = $('cagSheet');
+function openCag() { renderCag(); cagSheet.classList.remove('hidden'); }
+function closeCag() { cagSheet.classList.add('hidden'); }
+document.querySelectorAll('.cagChip').forEach((b) => b.addEventListener('click', openCag));
+$('cagClose').addEventListener('click', closeCag);
+cagSheet.addEventListener('click', (e) => {
+  if (e.target === cagSheet) { closeCag(); return; }
+  const add = e.target.closest('[data-cag-add]');
+  if (add) {
+    const d = Number(add.dataset.cagAdd);
+    saveCag(loadCag().sec + d);
+    if (timer.running && !timer.reverse) { timer.cagStart += d; tick(); } // la correction compte aussi pour la course en cours
+    return;
+  }
+  const se = e.target.closest('[data-cag-seuil]');
+  if (se) {
+    settings.cagSeuil = se.dataset.cagSeuil === 'rouge' ? 'rouge' : 'noire';
+    saveSettings();
+    renderCag();
+    if (timer.running && !timer.reverse) { timer.cagBudget = cagBudget(timer.price); tick(); }
+  }
+});
+$('cagReset').addEventListener('click', () => { saveCag(0); if (timer.running && !timer.reverse) { timer.cagStart = 0; tick(); } showToast(ico('clock', 1) + ' Cagnotte remise à zéro.'); });
 phaseBtns.addEventListener('click', (e) => {
   const b = e.target.closest('.phaseBtn');
   if (b) nextPhase(Number(b.dataset.next));
