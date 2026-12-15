@@ -25,10 +25,11 @@ ruby server.rb          # sert http://localhost:8471/ + https://localhost:8472/ 
 **Partage public (PWA)** : pousser ce dossier sur un repo GitHub nommé **`GH`** (public) et
 activer Pages (Settings → Pages → branche `main`, racine `/`) → l'appli est servie en HTTPS à
 **`https://<pseudo>.github.io/GH/`** — lien à envoyer (WhatsApp…) ; installation iPhone :
-Safari → Partager → « Sur l'écran d'accueil ». Le zip prêt à partager (sans clé privée) :
-`/Users/JolanRabi/Downloads/gh-app.zip` (drop sur https://app.netlify.com/drop pour une URL instantanée).
+Safari → Partager → « Sur l'écran d'accueil ».
+URL de production : **https://studioacil.github.io/GH/**.
 
-**Déploiement auto sur GitHub (sans git local)** : `tools/deploy.rb` pousse tout le dossier via
+**Déploiement** : le plus simple est un `git push` sur `main` (Pages redéploie dans ~1 min).
+Alternative sans git local : `tools/deploy.rb` pousse tout le dossier via
 l'API REST (blobs → arbre → commit → ref), Pages redéploie dans ~1 min. Créer un PAT (classic,
 scope `repo`) sur github.com → Settings → Developer settings → Personal access tokens, puis :
 ```bash
@@ -37,19 +38,17 @@ GH_TOKEN=ghp_xxxx ./tools/deploy.sh     # le token reste sur ta machine
 (Ne committe jamais `cert.pem`/`key.pem` — exclus par le script et le `.gitignore`.)
 
 - App de production : **http://localhost:8471/** (HTTP) et **https://localhost:8472/** (HTTPS, port PWA)
-- Sur iPhone (même Wi-Fi que le Mac) : **http://192.168.1.70:8471/** ou **https://192.168.1.70:8472/**
+- Sur iPhone (même Wi-Fi que le Mac) : **http://<IP_DU_MAC>:8471/** ou **https://<IP_DU_MAC>:8472/**
+  (remplacer aussi l'IP dans `server.rb`, ligne du certificat `subjectAltName`)
 - Maquette interactive 2027 (référence design, mode démo ×10) : **http://localhost:8471/maquette-2027/**
-  **http://localhost:8471/maquette-ocr/** — spec dans `V2-OFFRE.md`
-  ~1–2 s) → verdict de zone → « ▶ Lancer le chrono (prix) ». Sur **Android** : `share_target` dans le
-  manifest → capture → **Partager → GH** → OCR auto (nécessite HTTPS : GitHub Pages ou port 8472).
 
 ### Installer la PWA sur iPhone (plein écran + hors-ligne)
 1. `ruby server.rb` génère `cert.pem`/`key.pem` au premier lancement et ouvre **deux** ports :
    8471 (HTTP) et 8472 (HTTPS, certificat auto-signé, TLS ≥ 1.2).
-2. Sur l'iPhone, ouvrir **https://192.168.1.70:8472/cert.pem** → installer le profil
+2. Sur l'iPhone, ouvrir **https://<IP_DU_MAC>:8472/cert.pem** → installer le profil
    (Réglages → Profil téléchargé → Installer, puis confiance dans
    Réglages → Général → VPN et gestion d'appareil → certificats).
-3. Ouvrir **https://192.168.1.70:8472/** dans Safari → bouton **Partager** →
+3. Ouvrir **https://<IP_DU_MAC>:8472/** dans Safari → bouton **Partager** →
    **« Sur l'écran d'accueil »** → Ajouter. L'icône GH (couronne 5 zones + bille)
    apparaît ; l'appli se lance **plein écran** et le service worker (`sw.js`) la rend
    **utilisable sans réseau** (app shell + 8 sons pré-cachés).
@@ -83,6 +82,8 @@ GH/
 | `gh.accounts.v1` | comptes : `{ id, contactHash, pseudo, mode, createdAt }` |
 | `gh.session.v1` | session active `{ accountId }` ou `{ local: true }` (mode sans compte) |
 | `gh.pendingCode.v1` | code à 4 chiffres en attente `{ h, code, exp, attempts }` (10 min, 5 essais) |
+| `garantieHoraire.timer.v1` | **chrono en cours** `{ profile, mode, startStamp, price, platform, phaseIdx, marks, cagStart, cagBudget, reverse, displayMode }` — repris à la réouverture de l'appli, effacé à l'arrêt, abandonné après 12 h |
+| `garantieHoraire.lastBackup.v1` | date (ms) de la dernière sauvegarde / restauration — sert au rappel « pense à sauvegarder » |
 
 Plusieurs comptes (profils) coexistent ; le sélecteur est en haut à droite de l'en-tête.
 
@@ -216,11 +217,11 @@ min + sec) pour corriger les fautes de frappe.
 }
 ```
 
-## 5. Import CSV Uber (2 boutons, aucun export)
+## 5. Import CSV Uber (3 boutons)
 
 Dans l'historique, **deux boutons d'import** (plus aucun bouton d'export) :
 
-**Deux boutons d'import** (aucun export) :
+**Trois boutons d'import** :
 1. **Import · Courses CSV (lifetime)** = export automatisé « Uber Data » → `Driver/driver_lifetime_trips-0.csv`.
 2. **Import · Factures client CSV** = export « driver-to-rider invoice » (le CSV des factures
    chauffeur→client, ex. `UBER-...-driver-to-rider-invoice.csv`) → agrège `MontantBrut` (brut TTC
@@ -330,7 +331,7 @@ Chaque course a une source (`src`) : **`chrono`** (chronométrée dans l'app),
    « tu tombes dans le rouge/noire si tu mets +X min de plus par course en moyenne ») ;
    liste des courses (zone, date, prix encaissé, **prix « garanti »**, taux, phases,
    plateforme, **source** chrono/manuel/csv) avec **édition ✏️** et suppression ;
-   ajout manuel (prix + **bonus** + date/heure + min/sec par phase) ; **Import CSV lifetime** (1 bouton) ;
+   ajout manuel (prix + **bonus** + date/heure + min/sec par phase) ; **3 imports CSV** (courses, factures, paiements) ;
    vider l'historique.
 4. **Analyse** (4ᵉ onglet) — filtre de période indépendant (toutes / année / mois ou semaine,
    persisté `garantieHoraire.anaPeriod.v6.<profil>`) ; KPIs (courses, encaissé, temps total,
@@ -404,6 +405,16 @@ Résultat attendu : prix **13,81 €** (19,95 − 6,14), approche **1119 s**, co
 
 ## 11. Feuille de route
 
+### 🧭 Décisions ACIL (15/12/2026)
+- ✅ **Sauvegarde / restauration** des données (§13), **reprise du chrono** après fermeture de l'appli,
+  **sons réparés** (le code cherchait `sons/start.mp3` au lieu de `sons/son-start.mp3`).
+- **2027 : GH devient l'appli des adhérents ACIL** → compte unique avec acilconnect, vrai code
+  par e-mail/SMS (Brevo) à la place du code affiché à l'écran.
+- **À réfléchir** : observatoire ACIL (stats anonymes et volontaires : taux moyen, commission,
+  part des courses sous la GH) ; **lecture d'offre par capture (OCR)** — étude en cours.
+- **Plus tard** : taux horaire « journée » (temps mort entre deux courses).
+- **Écarté pour l'instant** : autres plateformes que Uber, coûts réels.
+
 ### ✅ Fait (V2)
 - 5 zones + chrono multi-phases, anneau 60 min + bille + point rouge « pris en charge »,
   pastille « chrono actif » (le chrono tourne dans tous les onglets), thème jour/nuit/auto,
@@ -430,9 +441,7 @@ Résultat attendu : prix **13,81 €** (19,95 − 6,14), approche **1119 s**, co
 - **Mode démo réglable** (`settings.demoOn` + `settings.demoMul`, défaut ×10) : le chrono
   avance ×N (`elapsedNow()`), badge « DÉMO ×N » sur l'écran Chrono + tag ×N dans la pastille
   « chrono actif », seuils des pastilles Course divisés par N pour rester cohérents.
-- **Import CSV courses : fenêtre glissante de 24 mois complets** — ex. le 22/11/2026 →
-  import à partir du 01/11/2024 (1er du mois, 24 mois en arrière, heure locale), plancher
-  absolu 01/01/2020. Le toast d'import compte les lignes « hors fenêtre ».
+- **Import CSV courses depuis le day one** (plancher 01/01/2020, voir §5).
 
 ### 🔥 Prioritaire (acté ensemble)
 1. ~~**Onglet « Analyse »** (4ᵉ onglet)~~ ✅ fait. Reste à affiner : **graphe jour par jour**
@@ -450,7 +459,7 @@ Résultat attendu : prix **13,81 €** (19,95 − 6,14), approche **1119 s**, co
 4. **Dépôt git** pour contribuer à plusieurs + historique de versions.
 5. ~~**Mode démo réglable en prod**~~ ✅ fait (bascule + vitesse ×N dans les réglages).
 6. ~~**Sons manquants double/étoile/verte**~~ ✅ faits (fichiers installés dans `sons/`).
-7. **Import Bolt / Deliveroo / Uber Eats** (le CSV lifetime n'existe que pour Uber).
+7. ~~Import Bolt / Deliveroo / Uber Eats~~ — **écarté** : on reste concentré sur Uber (~80 % du marché).
 
 ### 🚀 Ensuite (on pourrait)
 5. **Conseils contextuels selon la zone** — à mûrir : ex. zone noire → refuser les
@@ -471,5 +480,16 @@ Résultat attendu : prix **13,81 €** (19,95 − 6,14), approche **1119 s**, co
 ## 12. Confidentialité
 
 Aucune donnée ne transite par un serveur : l'app est un ensemble de fichiers statiques
-exécutés localement, et le `localStorage` reste sur la machine du chauffeur. Les exports
-(JSON/CSV) sont générés et téléchargés localement, jamais envoyés.
+exécutés localement, et le `localStorage` reste sur la machine du chauffeur. La sauvegarde
+(fichier JSON) est générée localement et c'est le chauffeur qui choisit où la ranger.
+
+## 13. Sauvegarde / restauration
+
+Réglages → **💾 Sauvegarde de tes données** :
+- **Sauvegarder mes données** : fichier `GH-sauvegarde-<profil>-<date>.json` contenant toutes les
+  clés `garantieHoraire.*` (tous les profils) + `gh.accounts.v1`. Sur mobile, ouvre la feuille de
+  partage (Fichiers, Drive, WhatsApp…) ; sinon téléchargement.
+- **Restaurer une sauvegarde** (aussi sur l'écran de connexion : « Nouveau téléphone ? ») : remplace
+  les clés présentes dans le fichier, se place sur le profil sauvegardé, recharge l'appli.
+- Rappel au lancement si ≥ 20 courses et aucune sauvegarde depuis 30 jours.
+- Si la mémoire du navigateur est pleine (~5 Mo), un message l'indique au lieu d'échouer en silence (`lsSet`).
