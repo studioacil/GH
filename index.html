@@ -150,21 +150,21 @@
     <header class="nav"><div class="brand">GH</div></header>
     <div class="glass loginCard">
       <h1 class="loginTitle">Connexion</h1>
-      <p class="loginSub" id="loginSub">Entre ton e-mail ou ton numéro de téléphone : tu recevras un code à 4 chiffres (pas de mot de passe).</p>
+      <p class="loginSub" id="loginSub">Entre ton e-mail ou ton numéro de téléphone pour créer ton profil. Pour l’instant GH fonctionne 100 % sur ton téléphone : le code à 4 chiffres s’affiche à l’écran (aucun e-mail ni SMS n’est envoyé).</p>
 
       <div id="loginStep1">
         <label class="fld"><span>E-mail ou téléphone</span>
           <input id="loginContact" class="inpGlass" type="text" autocomplete="username" placeholder="jean@exemple.fr ou 06 12 34 56 78" />
         </label>
-        <button class="cta" id="loginSendBtn">Recevoir un code</button>
+        <button class="cta" id="loginSendBtn">Obtenir un code</button>
       </div>
 
       <div id="loginStep2" class="hidden">
-        <p class="loginSub">Code envoyé à <b id="loginTarget"></b> · <button type="button" class="linkBtn" id="loginChange">changer</button></p>
+        <p class="loginSub">Code pour <b id="loginTarget"></b> · <button type="button" class="linkBtn" id="loginChange">changer</button></p>
         <label class="fld"><span>Code à 4 chiffres</span>
           <input id="loginCode" class="inpGlass codeInput" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="one-time-code" />
         </label>
-        <div class="demoCode" id="demoCode">Mode local : aucun serveur n'est branché, ton code s'affiche ici → <b id="demoCodeVal"></b></div>
+        <div class="demoCode" id="demoCode">Ton code → <b id="demoCodeVal"></b></div>
         <button class="cta" id="loginVerifyBtn">Valider le code</button>
         <button type="button" class="linkBtn" id="loginResend">Renvoyer le code</button>
       </div>
@@ -184,6 +184,7 @@
       </div>
 
       <button type="button" class="linkBtn" id="loginLocalBtn">Continuer sans compte (mode 100 % local)</button>
+      <button type="button" class="linkBtn" id="loginRestoreBtn">Nouveau téléphone ? Restaurer une sauvegarde</button>
     </div>
   </section>
 
@@ -392,6 +393,13 @@
         <p class="ihText" id="installHintText"></p>
         <button type="button" class="miniBtn glassBtn hidden" id="installBtn">Installer GH</button>
       </div>
+      <div class="installHint" id="backupCard">
+        <span class="ihTitle">💾 Sauvegarde de tes données</span>
+        <p class="ihText">Tes courses sont enregistrées <b>uniquement sur ce téléphone</b>. Fais une sauvegarde régulièrement, et avant de changer de téléphone : tu obtiens un fichier à garder dans Fichiers, sur Drive ou à t’envoyer sur WhatsApp. <span id="backupLast"></span></p>
+        <button type="button" class="miniBtn glassBtn" id="backupBtn">Sauvegarder mes données</button>
+        <button type="button" class="miniBtn glassBtn" id="restoreBtn">Restaurer une sauvegarde</button>
+        <input type="file" id="restoreFile" accept="application/json,.json" class="hidden" />
+      </div>
       <button class="cta ctaGhost" id="resetSettingsBtn">Réinitialiser aux valeurs d'origine</button>
       <button class="cta ctaGhost" id="logoutBtn">Se déconnecter</button>
     </div>
@@ -426,7 +434,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="vendor/tesseract/tesseract.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

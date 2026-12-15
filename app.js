@@ -91,7 +91,19 @@ function loadSettings() {
   } catch (e) { /* ignore */ }
   return Object.assign({}, DEFAULT_SETTINGS);
 }
-function saveSettings() { try { localStorage.setItem(LS_SETTINGS_PREFIX + profile, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+// Écriture localStorage qui PRÉVIENT si la mémoire du navigateur est pleine (~5 Mo),
+// au lieu d'échouer en silence (avant : un gros import CSV pouvait être perdu au rechargement).
+let lsWarnedAt = 0;
+function lsSet(key, value) {
+  try { localStorage.setItem(key, value); return true; } catch (e) {
+    if (Date.now() - lsWarnedAt > 10000) {
+      lsWarnedAt = Date.now();
+      setTimeout(() => showToast('⚠️ Mémoire du navigateur pleine : les dernières modifications ne sont <b>pas enregistrées</b>. Fais une sauvegarde (Réglages) puis supprime les plus vieilles courses.'), 0);
+    }
+    return false;
+  }
+}
+function saveSettings() { lsSet(LS_SETTINGS_PREFIX + profile, JSON.stringify(settings)); }
 function loadRides() {
   try {
     const raw = localStorage.getItem(LS_RIDES_PREFIX + profile);
@@ -99,7 +111,7 @@ function loadRides() {
   } catch (e) { /* ignore */ }
   return [];
 }
-function saveRides() { try { localStorage.setItem(LS_RIDES_PREFIX + profile, JSON.stringify(rides)); } catch (e) { /* ignore */ } }
+function saveRides() { return lsSet(LS_RIDES_PREFIX + profile, JSON.stringify(rides)); }
 
 // Mode démo : multiplicateur appliqué au temps écoulé du chrono (1 = temps réel).
 function demoMul() {
@@ -109,7 +121,7 @@ function demoMul() {
 }
 /* Bonus réels saisis à la main, par période (clé = periodKey : mois VTC / semaine livreur) */
 function loadBonus() { try { return JSON.parse(localStorage.getItem(LS_BONUS_PREFIX + profile) || '{}') || {}; } catch (e) { return {}; } }
-function saveBonus(b) { try { localStorage.setItem(LS_BONUS_PREFIX + profile, JSON.stringify(b)); } catch (e) { /* ignore */ } }
+function saveBonus(b) { lsSet(LS_BONUS_PREFIX + profile, JSON.stringify(b)); }
 function bonusFor(key) {
   const b = loadBonus();
   if (key === 'all') return Object.keys(b).reduce((s, k) => s + (Number(b[k]) || 0), 0);
@@ -122,7 +134,7 @@ function bonusFor(key) {
    Pas d'id de course → on agrège par SEMAINE de facture (lundi de DateFacture).
    Stockage : garantieHoraire.invoices.v1.<profil> = { "2026-08-03": { brut, net, taxe, n } } */
 function loadInvoices() { try { return JSON.parse(localStorage.getItem(LS_INVOICES_PREFIX + '.' + profile) || '{}') || {}; } catch (e) { return {}; } }
-function saveInvoices(o) { try { localStorage.setItem(LS_INVOICES_PREFIX + '.' + profile, JSON.stringify(o)); } catch (e) { /* ignore */ } }
+function saveInvoices(o) { lsSet(LS_INVOICES_PREFIX + '.' + profile, JSON.stringify(o)); }
 function invoiceWeekKey(dateStr) { // lundi de la semaine contenant DateFacture
   const m = String(dateStr).match(/(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return null;
@@ -186,7 +198,7 @@ function loadCag() {
 }
 function saveCag(sec) {
   const o = { sec: Math.round(sec), period: currentPeriod() };
-  try { localStorage.setItem(LS_CAG_PREFIX + profile, JSON.stringify(o)); } catch (e) { /* ignore */ }
+  lsSet(LS_CAG_PREFIX + profile, JSON.stringify(o));
   renderCag();
   return o.sec;
 }
@@ -213,7 +225,7 @@ function renderCag() {
   if (n) n.textContent = fmtNum(seuilNoir(), seuilNoir() % 1 ? 2 : 0) + ' €/h';
   document.querySelectorAll('#cagSeuilSeg .segBtn').forEach((b) => b.classList.toggle('on', b.dataset.cagSeuil === cagSeuil()));
 }
-function saveIncentives(o) { try { localStorage.setItem(LS_INCENTIVES_PREFIX + '.' + profile, JSON.stringify(o)); } catch (e) { /* ignore */ } }
+function saveIncentives(o) { lsSet(LS_INCENTIVES_PREFIX + '.' + profile, JSON.stringify(o)); }
 function incentiveKey(ts) { return String(ts || '').replace(' ', 'T').slice(0, 19); }
 function applyPaymentsCSV(text) {
   const rows = parseCSV(text);
@@ -582,6 +594,7 @@ function startReverse(price, zone) {
   showToast('⏳ Chrono inversé ' + zoneMeta(zone).label + ' lancé — ' + fmtDur(targets[0]) + ' restantes à ce prix (' + fmtMoney(price) + ').');
   tick();
   timer.intervalId = setInterval(tick, 250);
+  persistTimer();
 }
 /* ================= Chrono (anneau 60 min + bille) ================= */
 const HOUR = 3600; // 1 tour d'anneau = 60 minutes
@@ -601,7 +614,7 @@ function setDisplay(mode) {
   // jamais les deux en même temps (style.display, pas l'attribut hidden)
   clockEl.style.display = displayMode === 'euro' ? 'none' : 'flex';
   euroCenter.style.display = displayMode === 'euro' ? 'flex' : 'none';
-  if (timer.running) tick();
+  if (timer.running) { tick(); persistTimer(); }
 }
 
 function ringStops(s) {
@@ -649,6 +662,7 @@ function startTimer(price, platform) {
   showView('chrono');
   tick();
   timer.intervalId = setInterval(tick, 250);
+  persistTimer();
 }
 
 function renderPhaseButtons() {
@@ -692,6 +706,7 @@ function nextPhase(next) {
   showToast(ico(d.icon, 1) + ' ' + d.label + ' : ' + fmtClock(timer.marks[next - 1] - prevMark) + ' → ' + ico(timer.phaseDefs[next].icon, 1) + ' ' + timer.phaseDefs[next].label);
   renderPhaseButtons();
   tick();
+  persistTimer();
 }
 function elapsedNow() {
   const raw = (Date.now() - timer.startStamp) / 1000;
@@ -810,6 +825,7 @@ function tickReverse(elapsed) {
   const rev = timer.reverse;
   while (rev.idx < rev.targets.length && elapsed >= rev.targets[rev.idx]) {
     rev.idx++;
+    persistTimer();
     playSound('phase', 1200, false, 1);
     if (navigator.vibrate) navigator.vibrate(150);
     if (rev.idx < rev.targets.length) {
@@ -925,6 +941,66 @@ function resetTimer() {
   liveChips.forEach((c) => c.classList.add('hidden'));
   setAmbient(null);
   document.title = 'GH · ' + fmtNum(settings.rate, 0) + ' €/h';
+  persistTimer(); // chrono arrêté → on efface l'état sauvegardé
+}
+
+/* ================= Chrono : reprise après fermeture de l'appli =================
+   iOS ferme souvent la PWA quand on passe sur Uber / Waze, et la mise à jour auto de la PWA
+   recharge la page : sans ça, la course en cours était perdue. On sauvegarde l'état du chrono
+   à chaque étape (départ, phase, affichage) et on le reprend à la réouverture, au bon temps
+   (le temps est recalculé depuis l'heure de départ). Abandon automatique au-delà de 12 h. */
+const LS_TIMER = 'garantieHoraire.timer.v1';
+function persistTimer() {
+  if (!timer.running) { try { localStorage.removeItem(LS_TIMER); } catch (e) { /* ignore */ } return; }
+  lsSet(LS_TIMER, JSON.stringify({
+    profile: profile, mode: modeOf(), startStamp: timer.startStamp, price: timer.price,
+    platform: timer.platform, phaseIdx: timer.phaseIdx, marks: timer.marks,
+    cagStart: timer.cagStart || 0, cagBudget: timer.cagBudget || 0,
+    reverse: timer.reverse || null, displayMode: displayMode,
+  }));
+}
+function restoreTimer() {
+  let t = null;
+  try { t = JSON.parse(localStorage.getItem(LS_TIMER)); } catch (e) { t = null; }
+  if (!t || !t.startStamp || !(t.price > 0) || t.profile !== profile) return false;
+  const ageH = (Date.now() - t.startStamp) / 3600000;
+  if (ageH < 0 || ageH > 12) {
+    try { localStorage.removeItem(LS_TIMER); } catch (e) { /* ignore */ }
+    showToast('Un chrono resté ouvert plus de 12 h a été abandonné (non enregistré).');
+    return false;
+  }
+  if (timer.intervalId) clearInterval(timer.intervalId);
+  timer.running = true;
+  timer.reverse = t.reverse || null;
+  timer.price = t.price;
+  timer.platform = t.platform || settings.platform;
+  timer.seuils = seuilsTemps(t.price);
+  timer.phaseDefs = timer.reverse ? [] : (MODES[t.mode] || MODES[modeOf()]).phases;
+  timer.phaseIdx = Math.min(t.phaseIdx || 0, Math.max(0, timer.phaseDefs.length - 1));
+  timer.marks = Array.isArray(t.marks) ? t.marks : [];
+  timer.startStamp = t.startStamp;
+  timer.cagStart = t.cagStart || 0;
+  timer.cagBudget = t.cagBudget || 0;
+  const el = elapsedNow();
+  // pas de rafale de sons au retour : on part de la zone actuelle
+  timer.lastZone = timer.reverse ? null : zoneDe(tauxEffectif(timer.price, el));
+  timer.lastOverBeep = el;
+  if (timer.reverse) {
+    chronoPlat.innerHTML = '⏳ ' + zIcon(timer.reverse.startZone, 1) + ' ' + zoneMeta(timer.reverse.startZone).label;
+  } else {
+    const pl = PLATFORMS[timer.platform] || PLATFORMS.uber;
+    chronoPlat.innerHTML = ico(pl.icon, 1) + ' ' + pl.label;
+  }
+  buildRing();
+  ringMarks.innerHTML = '';
+  timer.marks.forEach((m, i) => addRingMark(m, i + 1 === timer.phaseDefs.length - 1));
+  renderPhaseButtons();
+  displayMode = t.displayMode || displayMode;
+  showView('chrono');
+  setDisplay(timer.reverse ? 'time' : displayMode); // appelle tick()
+  timer.intervalId = setInterval(tick, 250);
+  if (timer.running) showToast(ico('clock', 1) + ' Chrono repris : course en cours depuis <b>' + fmtClock(el) + '</b> (' + fmtMoney(timer.price) + ').');
+  return true;
 }
 
 /* ================= Son ================= */
@@ -977,7 +1053,7 @@ async function loadSound(name) {
   if (!ctx) return null;
   for (const ext of SOUND_EXTS) {
     try {
-      const r = await fetch('sons/' + name + ext);
+      const r = await fetch('sons/son-' + name + ext); // fichiers nommés son-start.mp3, son-phase.m4a…
       if (r.ok) {
         soundBuffers[name] = await ctx.decodeAudioData(await r.arrayBuffer());
         return soundBuffers[name];
@@ -2267,7 +2343,9 @@ $('loginSendBtn').addEventListener('click', () => {
     else loginResend.textContent = 'Renvoyer le code (' + wait + ' s)';
   }, 1000);
   loginCode.focus();
-  showToast(ico('up', 1) + ' Code envoyé à ' + raw + '.');
+  // Rien n'est envoyé pour l'instant (pas de serveur) : on ne prétend pas le contraire.
+  // L'envoi réel (e-mail/SMS via Brevo) arrivera avec le compte adhérent ACIL (acilconnect).
+  showToast(ico('up', 1) + ' Code généré : il s’affiche ci-dessous (mode local).');
 });
 $('loginChange').addEventListener('click', () => { clearInterval(resendTimer); showLoginStep(1); loginContact.focus(); });
 $('loginResend').addEventListener('click', () => { $('loginSendBtn').click(); });
@@ -2329,7 +2407,10 @@ function enterApp(pseudo) {
   renderHistory();
   showView('course');
   setAmbient(null);
+  renderBackupInfo();
   showToast(ico('user', 1) + ' Connecté' + (profile ? ' en tant que « ' + profile + ' »' : ' (mode local)') + '.');
+  if (restoreTimer()) return; // une course était en cours : on la reprend
+  if (backupDue()) setTimeout(() => showToast('💾 Tes ' + rides.length + ' courses ne sont que sur ce téléphone : pense à faire une sauvegarde (Réglages).'), 3500);
 }
 $('loginLocalBtn').addEventListener('click', () => {
   try { localStorage.setItem(LS_SESSION, JSON.stringify({ local: true })); } catch (e) { /* ignore */ }
@@ -2386,6 +2467,96 @@ installBtn.addEventListener('click', async () => {
   updateInstallHint();
 });
 updateInstallHint();
+
+/* ================= Sauvegarde / restauration des données =================
+   Tout est dans le localStorage du téléphone : perte du téléphone, changement d'appareil ou
+   « effacer les données de Safari » = historique perdu. On exporte donc un fichier JSON
+   (feuille de partage sur mobile → Fichiers, Drive, WhatsApp… ; téléchargement sinon)
+   contenant toutes les clés garantieHoraire.* de tous les profils + la liste des comptes.
+   La restauration remplace les clés présentes dans le fichier puis recharge l'appli. */
+const LS_LAST_BACKUP = 'garantieHoraire.lastBackup.v1';
+const BACKUP_FORMAT = 1;
+function backupKeys() {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k === LS_LAST_BACKUP || k === LS_TIMER) continue;
+    if (k.indexOf('garantieHoraire.') === 0 || k === LS_ACCOUNTS) keys.push(k);
+  }
+  return keys.sort();
+}
+function lastBackupAt() { try { return Number(localStorage.getItem(LS_LAST_BACKUP)) || 0; } catch (e) { return 0; } }
+function backupDue() { // rappel si ≥ 20 courses et pas de sauvegarde depuis 30 jours
+  return rides.length >= 20 && Date.now() - lastBackupAt() > 30 * 86400000;
+}
+function renderBackupInfo() {
+  const el = $('backupLast');
+  if (!el) return;
+  const at = lastBackupAt();
+  if (!at) { el.textContent = 'Aucune sauvegarde faite sur ce téléphone pour l’instant.'; return; }
+  const days = Math.floor((Date.now() - at) / 86400000);
+  el.textContent = 'Dernière sauvegarde : ' + (days <= 0 ? 'aujourd’hui' : days === 1 ? 'hier' : 'il y a ' + days + ' jours') + '.';
+}
+async function doBackup() {
+  const data = {};
+  backupKeys().forEach((k) => { data[k] = localStorage.getItem(k); });
+  const payload = { app: 'GH', format: BACKUP_FORMAT, exportedAt: new Date().toISOString(), profile: profile, nbCourses: rides.length, data: data };
+  const name = 'GH-sauvegarde-' + (profile || 'local') + '-' + new Date().toISOString().slice(0, 10) + '.json';
+  const file = new File([JSON.stringify(payload)], name, { type: 'application/json' });
+  const mobile = /iphone|ipad|ipod|android/i.test(navigator.userAgent);
+  let done = false;
+  if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Sauvegarde GH' }); done = true; } catch (e) {
+      if (e && e.name === 'AbortError') { showToast('Sauvegarde annulée.'); return; }
+    }
+  }
+  if (!done) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  lsSet(LS_LAST_BACKUP, String(Date.now()));
+  renderBackupInfo();
+  showToast('💾 Sauvegarde créée (' + rides.length + ' courses) — garde le fichier en lieu sûr.');
+}
+function restoreFromText(text) {
+  let b = null;
+  try { b = JSON.parse(text); } catch (e) { b = null; }
+  if (!b || b.app !== 'GH' || !b.data || typeof b.data !== 'object') { showToast('Ce fichier n’est pas une sauvegarde GH.'); return; }
+  const keys = Object.keys(b.data).filter((k) => (k.indexOf('garantieHoraire.') === 0 || k === LS_ACCOUNTS) && typeof b.data[k] === 'string');
+  if (!keys.length) { showToast('Sauvegarde vide : rien à restaurer.'); return; }
+  if (timer.running) { showToast('Termine ou annule le chrono en cours avant de restaurer.'); return; }
+  const when = b.exportedAt ? fmtDate(b.exportedAt) : 'date inconnue';
+  const nb = typeof b.nbCourses === 'number' ? b.nbCourses + ' courses' : 'courses';
+  if (!window.confirm('Restaurer la sauvegarde du ' + when + ' (' + nb + ', profil « ' + (b.profile || 'local') + ' ») ?\n\n' +
+    'Les données de ce téléphone pour les mêmes profils seront REMPLACÉES par celles du fichier.')) return;
+  let ok = 0;
+  keys.forEach((k) => { if (lsSet(k, b.data[k])) ok++; });
+  if (ok < keys.length) { showToast('⚠️ Restauration incomplète (' + ok + '/' + keys.length + ') : mémoire du navigateur pleine.'); return; }
+  // On se place sur le profil de la sauvegarde (en mode local si la session pointait vers un autre compte)
+  if (b.profile) {
+    saveProfile(b.profile);
+    const s = loadSession();
+    const acc = s && s.accountId ? loadAccounts().find((a) => a.id === s.accountId) : null;
+    if (!s || (s.accountId && (!acc || acc.pseudo !== b.profile))) lsSet(LS_SESSION, JSON.stringify({ local: true }));
+  } else if (!loadSession()) lsSet(LS_SESSION, JSON.stringify({ local: true }));
+  lsSet(LS_LAST_BACKUP, String(Date.now()));
+  showToast('✅ Sauvegarde restaurée — rechargement…');
+  setTimeout(() => location.reload(), 900);
+}
+$('backupBtn').addEventListener('click', () => { doBackup(); });
+$('restoreBtn').addEventListener('click', () => { $('restoreFile').value = ''; $('restoreFile').click(); });
+$('loginRestoreBtn').addEventListener('click', () => { $('restoreFile').value = ''; $('restoreFile').click(); });
+$('restoreFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => restoreFromText(String(reader.result));
+  reader.onerror = () => showToast('Impossible de lire le fichier.');
+  reader.readAsText(f);
+});
 
 /* ================= Init ================= */
 (function boot() {
