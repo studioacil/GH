@@ -411,7 +411,7 @@ Résultat attendu : prix **13,81 €** (19,95 − 6,14), approche **1119 s**, co
 - **2027 : GH devient l'appli des adhérents ACIL** → compte unique avec acilconnect, vrai code
   par e-mail/SMS (Brevo) à la place du code affiché à l'écran.
 - **À réfléchir** : observatoire ACIL (stats anonymes et volontaires : taux moyen, commission,
-  part des courses sous la GH) ; **lecture d'offre par capture (OCR)** — étude en cours.
+  part des courses sous la GH) ; **lecture d'offre par capture (OCR)** — ✅ v1 Android (partage de capture), voir §14.
 - **Plus tard** : taux horaire « journée » (temps mort entre deux courses).
 - **Écarté pour l'instant** : autres plateformes que Uber, coûts réels.
 
@@ -493,3 +493,28 @@ Réglages → **💾 Sauvegarde de tes données** :
   les clés présentes dans le fichier, se place sur le profil sauvegardé, recharge l'appli.
 - Rappel au lancement si ≥ 20 courses et aucune sauvegarde depuis 30 jours.
 - Si la mémoire du navigateur est pleine (~5 Mo), un message l'indique au lieu d'échouer en silence (`lsSet`).
+
+## 14. Analyse d'offre Uber (lecture de capture d'écran)
+
+But : savoir en ~2 s si l'offre est 💎 ⭐ 🟢 🔺 💀, **avant d'accepter**.
+
+- **Android (Pixel…)** : capture de l'offre (Marche + Volume bas, ou « Quick Tap » : 2 tapes au dos
+  réglées sur « Capture d'écran ») → **Partager → GH**. Le `share_target` du manifest envoie l'image à
+  `sw.js`, qui la range (cache `gh-share`) et ouvre `./?offre=1` → analyse automatique.
+  ⚠️ GH doit être **installée depuis Chrome** (« Ajouter à l'écran d'accueil / Installer ») ; après
+  une mise à jour du manifest, désinstaller puis réinstaller l'icône pour que « GH » apparaisse dans
+  le menu Partager. Astuce : appui long sur GH dans le menu Partager → « Épingler ».
+- **Partout** : bouton « 📸 Analyser une offre Uber » sur l'écran Course.
+- **Lecture sur le téléphone** : Tesseract.js 5.1.1 (langue `fra`, fichiers dans `vendor/tesseract/`,
+  ~8 Mo chargés à la 1re analyse puis gardés en cache). L'image n'est envoyée nulle part.
+  Pré-traitement : bas de l'écran (carte d'offre), gris, inversion du mode nuit, contraste.
+- **Ce qui est lu** (carte Uber, déc. 2026) : prix net « 12,32 € », approche « 8 min (2.5 km) »,
+  distance « Course de 10.7 km ». Uber **n'affiche pas la durée de la course** → durée estimée avec
+  la **vitesse moyenne** : apprise sur tes courses CSV (distance + temps de course) à ±1 h de l'heure
+  actuelle (≥ 15 courses), sinon sur toutes tes courses, sinon le réglage « Vitesse moyenne » (défaut 25 km/h).
+- **Verdict** : taux = prix ÷ (approche + course estimée) → zone ; rappel « au-dessus de la GH si tout
+  est fini en moins de X min ». Champs modifiables si la lecture se trompe ; bouton « Course acceptée :
+  lancer le chrono » ; texte lu visible dans « Texte lu sur la capture » (à envoyer pour améliorer la lecture).
+- **Lecture seule** : GH ne touche jamais à l'appli Uber (pas d'acceptation/refus automatique).
+- Testé : 5 captures reproduisant la carte Uber (nuit + jour) + 1 photo réelle → 6/6 lues justes, 0,4–1,7 s
+  sur ordinateur (compter 2 à 4 fois plus sur téléphone). **À valider sur de vraies captures du Pixel.**

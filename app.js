@@ -2408,6 +2408,7 @@ function enterApp(pseudo) {
   showView('course');
   setAmbient(null);
   renderBackupInfo();
+  $('setVitesse').value = Number(settings.vitesseKmh) || VITESSE_DEFAUT;
   showToast(ico('user', 1) + ' Connecté' + (profile ? ' en tant que « ' + profile + ' »' : ' (mode local)') + '.');
   if (restoreTimer()) return; // une course était en cours : on la reprend
   if (backupDue()) setTimeout(() => showToast('💾 Tes ' + rides.length + ' courses ne sont que sur ce téléphone : pense à faire une sauvegarde (Réglages).'), 3500);
@@ -2467,6 +2468,225 @@ installBtn.addEventListener('click', async () => {
   updateInstallHint();
 });
 updateInstallHint();
+
+/* ================= Analyse d'offre Uber (lecture de capture d'écran) =================
+   But : savoir en 2 s si l'offre est 💎 ⭐ 🟢 🔺 💀.
+   - Android (Pixel) : capture de l'offre → Partager → GH. Le manifest déclare un share_target,
+     sw.js range l'image et ouvre ./?offre=1 → analyse automatique.
+   - Partout : bouton « 📸 Analyser une offre Uber » sur l'écran Course (choix d'une capture).
+   La lecture (Tesseract.js, langue fra, fichiers dans vendor/tesseract/) se fait SUR LE TÉLÉPHONE :
+   l'image n'est envoyée nulle part. GH ne touche jamais à l'appli Uber (lecture seule).
+   La carte Uber affiche : prix net (« 12,32 € »), approche (« 8 min (2.5 km) ») et la DISTANCE de
+   la course (« Course de 10.7 km ») mais pas sa durée → durée estimée avec ta vitesse moyenne
+   (apprise sur tes courses CSV à la même heure, sinon le réglage « Vitesse moyenne », défaut 25 km/h). */
+const OCR_BASE = new URL('vendor/tesseract/', location.href).href;
+const VITESSE_DEFAUT = 25;
+let ocrWorkerP = null;
+let offer = null; // { price, appMin, tripKm, tripMin, raw }
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('chargement impossible : ' + src));
+    document.head.appendChild(s);
+  });
+}
+function withTimeout(p, ms, msg) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+// Moteur de lecture : chargé une seule fois, gardé chaud pour les offres suivantes.
+function getOcrWorker() {
+  if (!ocrWorkerP) {
+    ocrWorkerP = withTimeout((async () => {
+      if (!window.Tesseract) await loadScriptOnce(OCR_BASE + 'tesseract.min.js');
+      const w = await window.Tesseract.createWorker('fra', 1, {
+        workerPath: OCR_BASE + 'worker.min.js',
+        corePath: OCR_BASE,          // dossier : tesseract.js choisit la variante (SIMD ou non)
+        langPath: OCR_BASE,          // fra.traineddata.gz
+        gzip: true,
+        workerBlobURL: false,
+      });
+      await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+      return w;
+    })(), 40000, 'le moteur de lecture ne répond pas (40 s)').catch((e) => { ocrWorkerP = null; throw e; });
+  }
+  return ocrWorkerP;
+}
+
+// Prépare l'image : on garde le bas de l'écran (la carte d'offre), gris, fond clair / texte noir.
+async function prepOfferImage(blob) {
+  const bmp = await createImageBitmap(blob);
+  const W = bmp.width, H = bmp.height;
+  const y0 = H > W * 1.4 ? Math.round(H * 0.36) : 0; // capture plein écran (portrait) : la carte est en bas
+  const scale = Math.min(1, 1100 / W);
+  const cw = Math.round(W * scale), ch = Math.round((H - y0) * scale);
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, y0, W, H - y0, 0, 0, cw, ch);
+  if (bmp.close) bmp.close();
+  const im = g.getImageData(0, 0, cw, ch);
+  const d = im.data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) { const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; d[i] = v; sum += v; }
+  const dark = sum / (cw * ch) < 120; // mode nuit d'Uber : texte blanc sur fond sombre → on inverse
+  for (let i = 0; i < d.length; i += 4) {
+    let v = dark ? 255 - d[i] : d[i];
+    v = v < 60 ? 0 : v > 190 ? 255 : (v - 60) * 255 / 130; // contraste
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+
+// Lecture du texte de la carte → { price, appMin, appKm, tripKm, tripMin }
+function offerNum(s) { return s == null ? null : Number(String(s).replace(',', '.')); }
+function parseOffer(raw) {
+  const one = String(raw || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ');
+  const o = { price: null, appMin: null, appKm: null, tripKm: null, tripMin: null };
+  let m;
+  // Prix net : « 12,32 € » (pas les « +2,50 € » de bonus). Repli si la virgule est perdue : « 1232€ ».
+  const priceRe = /(^|[^+\d])(\d{1,3}) ?[,.] ?(\d{2}) ?(?:€|EUR\b)/g;
+  while ((m = priceRe.exec(one))) { o.price = Number(m[2] + '.' + m[3]); break; }
+  if (o.price === null && (m = /(^|[^+\d,.])(\d{3,5}) ?€/.exec(one))) o.price = Number(m[2]) / 100;
+  // Approche : « 8 min (2.5 km) »
+  if ((m = /(\d{1,3}) ?min\w*\.? ?[(\[{]? ?(\d{1,3}(?:[.,]\d{1,2})?) ?km/i.exec(one))) { o.appMin = +m[1]; o.appKm = offerNum(m[2]); }
+  else if ((m = /(\d{1,3}) ?min/i.exec(one))) o.appMin = +m[1];
+  // Course : « Course de 10.7 km » (et au cas où : « Course de 25 min (10.7 km) », « 1 h 05 min »)
+  m = /cour[s5]e d[e€é]? ?(?:(\d{1,2}) ?h ?)?(?:(\d{1,3}) ?min\w*\.? ?)?[(\[{]? ?(\d{1,3}(?:[.,]\d{1,2})?) ?km/i.exec(one);
+  if (m) {
+    o.tripKm = offerNum(m[3]);
+    if (m[1] || m[2]) o.tripMin = (+m[1] || 0) * 60 + (+m[2] || 0);
+  } else {
+    const kms = Array.from(one.matchAll(/(\d{1,3}(?:[.,]\d{1,2})?) ?km/gi)).map((x) => offerNum(x[1]));
+    if (kms.length >= 2) o.tripKm = kms[1];
+  }
+  return o;
+}
+
+// Vitesse moyenne en course : apprise sur tes courses (distance CSV + temps de course réel),
+// à ±1 h de l'heure actuelle s'il y en a assez, sinon toutes heures, sinon le réglage.
+function vitesseCourse(hour) {
+  const pts = [];
+  rides.forEach((r) => {
+    const mi = r.meta && Number(r.meta.distance_miles);
+    if (!(mi > 0.3)) return;
+    const ph = phasesOf(r);
+    const sec = ph.length ? ph[ph.length - 1].sec : 0;
+    if (!(sec >= 120)) return;
+    pts.push({ h: new Date(r.date).getHours(), km: mi * 1.609344, sec: sec });
+  });
+  const kmh = (arr) => { let km = 0, s = 0; arr.forEach((p) => { km += p.km; s += p.sec; }); return s ? km / (s / 3600) : 0; };
+  const ok = (v) => v >= 8 && v <= 80;
+  const near = pts.filter((p) => { const dh = Math.abs(p.h - hour); return Math.min(dh, 24 - dh) <= 1; });
+  if (near.length >= 15 && ok(kmh(near))) return { kmh: kmh(near), src: 'ta moyenne vers ' + hour + ' h (' + near.length + ' courses)' };
+  if (pts.length >= 15 && ok(kmh(pts))) return { kmh: kmh(pts), src: 'ta moyenne (' + pts.length + ' courses)' };
+  const v = Number(settings.vitesseKmh) || VITESSE_DEFAUT;
+  return { kmh: v, src: 'réglage' };
+}
+
+function offerSheetOpen() { $('offerSheet').classList.remove('hidden'); }
+function closeOfferSheet() { $('offerSheet').classList.add('hidden'); }
+function setOfferStatus(html) { $('offerStatus').innerHTML = html || ''; }
+
+// Calcule et affiche le verdict à partir des champs (modifiables à la main si la lecture se trompe)
+function renderOfferVerdict() {
+  const price = parseFloat(String($('offPrice').value).replace(',', '.'));
+  const appMin = parseFloat(String($('offApp').value).replace(',', '.'));
+  const km = parseFloat(String($('offKm').value).replace(',', '.'));
+  const box = $('offerVerdict');
+  const help = $('offerHelp');
+  if (!(price > 0) || !(appMin >= 0) || !(km > 0 || (offer && offer.tripMin > 0))) {
+    box.innerHTML = '';
+    box.style.removeProperty('--zc');
+    help.textContent = 'Complète les champs manquants pour avoir le verdict.';
+    $('offerStart').disabled = !(price > 0);
+    return;
+  }
+  const v = vitesseCourse(new Date().getHours());
+  const tripMin = offer && offer.tripMin > 0 && offer.tripKm === km ? offer.tripMin : km / v.kmh * 60;
+  const totalMin = appMin + tripMin;
+  const taux = price / (totalMin / 60);
+  const z = zoneDe(taux);
+  box.style.setProperty('--zc', ZONE_COLORS[z]);
+  box.innerHTML = '<div class="ovIcon">' + zIcon(z, 3.2) + '</div>' +
+    '<div class="ovText"><div class="ovZone">' + zoneMeta(z).label + '</div>' +
+    '<div class="ovTaux">' + fmtNum(taux, 1) + ' €/h</div></div>';
+  const maxVert = price * 60 / settings.rate; // minutes max pour rester ≥ GH
+  help.innerHTML = fmtMoney(price) + ' pour ~<b>' + Math.round(totalMin) + ' min</b> : approche ' + Math.round(appMin) + ' min + course ' +
+    (offer && offer.tripMin > 0 && offer.tripKm === km ? Math.round(tripMin) + ' min' : fmtNum(km, 1) + ' km ≈ ' + Math.round(tripMin) + ' min à ' + Math.round(v.kmh) + ' km/h (' + v.src + ')') +
+    '.<br>Au-dessus de la GH (' + fmtNum(settings.rate, 0) + ' €/h) si tout est fini en moins de <b>' + Math.round(maxVert) + ' min</b>.';
+  $('offerStart').disabled = false;
+  if (navigator.vibrate) navigator.vibrate(z === 'noire' ? [200, 80, 200] : z === 'rouge' ? 150 : 40);
+}
+
+async function analyzeOfferImage(blob) {
+  offer = null;
+  ['offPrice', 'offApp', 'offKm'].forEach((id) => { $(id).value = ''; });
+  $('offerVerdict').innerHTML = '<div class="ovLoading">Lecture de l’offre…</div>';
+  $('offerVerdict').style.removeProperty('--zc');
+  $('offerHelp').textContent = '';
+  $('offerRaw').textContent = '';
+  $('offerStart').disabled = true;
+  setOfferStatus('');
+  offerSheetOpen();
+  const t0 = performance.now();
+  try {
+    const [w, canvas] = await Promise.all([getOcrWorker(), prepOfferImage(blob)]);
+    try { $('offerImg').src = canvas.toDataURL('image/jpeg', 0.7); } catch (e) { /* ignore */ }
+    const res = await withTimeout(w.recognize(canvas), 30000, 'lecture trop longue (30 s)');
+    const raw = res && res.data ? res.data.text : '';
+    $('offerRaw').textContent = raw;
+    offer = Object.assign(parseOffer(raw), { raw: raw });
+    if (offer.price != null) $('offPrice').value = fmtNum(offer.price, 2);
+    if (offer.appMin != null) $('offApp').value = String(offer.appMin);
+    if (offer.tripKm != null) $('offKm').value = fmtNum(offer.tripKm, 1);
+    const missing = [offer.price == null && 'prix', offer.appMin == null && 'approche', offer.tripKm == null && offer.tripMin == null && 'distance'].filter(Boolean);
+    const suspect = offer.tripKm != null && offer.tripKm > 80;
+    setOfferStatus('Lu en ' + fmtNum((performance.now() - t0) / 1000, 1) + ' s' +
+      (missing.length ? ' · <b>non lu : ' + missing.join(', ') + '</b> — complète à la main' : '') +
+      (suspect ? ' · <b>distance à vérifier</b>' : ''));
+    renderOfferVerdict();
+  } catch (e) {
+    $('offerVerdict').innerHTML = '';
+    setOfferStatus('⚠️ Lecture impossible (' + (e && e.message ? e.message : e) + '). Saisis les chiffres à la main.');
+    $('offerHelp').textContent = '';
+  }
+}
+
+// Image partagée depuis Android (share_target → sw.js → ./?offre=1)
+async function takeSharedOffer() {
+  try {
+    const c = await caches.open('gh-share');
+    const key = new URL('shared-offer', location.href).href;
+    const res = await c.match(key);
+    if (!res) { showToast('Aucune capture reçue — refais Partager → GH.'); return; }
+    const blob = await res.blob();
+    await c.delete(key);
+    await analyzeOfferImage(blob);
+  } catch (e) { showToast('Capture partagée illisible : ' + (e && e.message ? e.message : e)); }
+}
+
+$('offerPickBtn').addEventListener('click', () => { $('offerFile').value = ''; $('offerFile').click(); });
+$('offerFile').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) analyzeOfferImage(f); });
+$('offerClose').addEventListener('click', closeOfferSheet);
+$('offerSheet').addEventListener('click', (e) => { if (e.target === $('offerSheet')) closeOfferSheet(); });
+['offPrice', 'offApp', 'offKm'].forEach((id) => $(id).addEventListener('input', renderOfferVerdict));
+$('offerStart').addEventListener('click', () => {
+  const price = parseFloat(String($('offPrice').value).replace(',', '.'));
+  if (!(price > 0)) return;
+  if (timer.running) { showToast('Un chrono est déjà en cours.'); closeOfferSheet(); showView('chrono'); return; }
+  closeOfferSheet();
+  priceInput.value = fmtNum(price, 2);
+  updateCourse();
+  startTimer(price, 'uber');
+});
+$('setVitesse').addEventListener('change', () => {
+  const v = parseFloat(String($('setVitesse').value).replace(',', '.'));
+  settings.vitesseKmh = Number.isFinite(v) && v >= 5 && v <= 90 ? v : VITESSE_DEFAUT;
+  $('setVitesse').value = settings.vitesseKmh;
+  saveSettings();
+});
 
 /* ================= Sauvegarde / restauration des données =================
    Tout est dans le localStorage du téléphone : perte du téléphone, changement d'appareil ou
@@ -2560,6 +2780,13 @@ $('restoreFile').addEventListener('change', (e) => {
 
 /* ================= Init ================= */
 (function boot() {
+  // Offre partagée depuis Android : on lance le moteur de lecture tout de suite (gain de temps)
+  const sharedOffer = new URLSearchParams(location.search).has('offre');
+  if (sharedOffer) {
+    getOcrWorker().catch(() => { /* l'erreur sera affichée par l'analyse */ });
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
+    setTimeout(takeSharedOffer, 0);
+  }
   const session = loadSession();
   if (session && session.accountId) {
     const acc = loadAccounts().find((a) => a.id === session.accountId);
