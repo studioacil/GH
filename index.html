@@ -211,6 +211,10 @@
     <div class="quickVerdict" id="quickVerdict"></div>
     <div class="revRow" id="revRow"></div>
     <div class="ctaCol" id="startBtns"></div>
+    <div class="rowBtns offerRow">
+      <button type="button" id="offerPickBtn" class="miniBtn glassBtn">📸 Analyser une offre Uber (capture d’écran)</button>
+      <input type="file" id="offerFile" accept="image/*" class="hidden" />
+    </div>
   </section>
 
   <!-- ============ CHRONO ============ -->
@@ -388,6 +392,7 @@
         <button type="button" class="segBtn on" data-sons="on"><svg class="ico"><use href="#i-cloche"/></svg> Activés</button>
         <button type="button" class="segBtn" data-sons="off"><svg class="ico"><use href="#i-x"/></svg> Coupés</button>
       </div></label>
+      <label class="fld"><span>Vitesse moyenne en course (km/h) — sert à estimer la durée d’une offre Uber (la carte n’affiche que les km). Dès que tu as importé assez de courses CSV, GH utilise ta vraie vitesse à cette heure-là.</span><input id="setVitesse" class="inpGlass" type="number" inputmode="decimal" step="1" min="5" max="90" /></label>
       <div class="installHint hidden" id="installHint">
         <span class="ihTitle">📱 Installer l’appli GH</span>
         <p class="ihText" id="installHintText"></p>
@@ -430,6 +435,26 @@
         <button type="button" class="segBtn" data-cag-seuil="noire">Jusqu'au noir <span class="cagSeuilVal" id="cagSeuilNoire">22,5 €/h</span></button>
       </div></label>
       <button type="button" class="cta ctaGhost" id="cagReset">Remettre la cagnotte à zéro</button>
+    </div>
+  </div>
+
+  <!-- ============ ANALYSE D'OFFRE UBER (OCR) ============ -->
+  <div class="cagSheet hidden" id="offerSheet" role="dialog" aria-modal="true" aria-labelledby="offerTitle">
+    <div class="cagPanel offerPanel">
+      <div class="cagHead"><b id="offerTitle">Offre Uber</b><button type="button" class="chipBtn" id="offerClose" aria-label="Fermer"><svg class="ico"><use href="#i-x"/></svg></button></div>
+      <div class="offerVerdict" id="offerVerdict"></div>
+      <p class="offerStatus" id="offerStatus"></p>
+      <div class="offerFields">
+        <label class="fld"><span>Prix net (€)</span><input id="offPrice" class="inpGlass" inputmode="decimal" autocomplete="off" /></label>
+        <label class="fld"><span>Approche (min)</span><input id="offApp" class="inpGlass" inputmode="numeric" autocomplete="off" /></label>
+        <label class="fld"><span>Course (km)</span><input id="offKm" class="inpGlass" inputmode="decimal" autocomplete="off" /></label>
+      </div>
+      <p class="cagHelp" id="offerHelp"></p>
+      <button type="button" class="cta ctaUber" id="offerStart"><svg class="ico"><use href="#i-play"/></svg> Course acceptée : lancer le chrono</button>
+      <details class="offerDebug"><summary>Texte lu sur la capture (pour améliorer la lecture)</summary>
+        <pre id="offerRaw"></pre>
+        <img id="offerImg" alt="Zone de la capture analysée" />
+      </details>
     </div>
   </div>
 
