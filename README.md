@@ -283,6 +283,11 @@ Chaque course a une source (`src`) : **`chrono`** (chronométrée dans l'app),
   - **approche** : chrono > manuel > csv (le chronométré est le plus fiable) ;
   - **course** : csv > manuel > chrono ;
   - **prix** : manuel > csv > chrono.
+- La source de **chaque champ** est mémorisée dans `ride.srcs` (`{ prix, app, course }`) : badge
+  « chrono + csv » dans l'historique (survol = détail). Une approche chronométrée n'est **jamais**
+  écrasée, ni par un réimport, ni par le changement du réglage « Approche importée » (`recomputeApproches`).
+- ⚠️ La fusion ne marche que si la course chronométrée et le CSV sont sur le **même téléphone** :
+  importer les CSV sur le téléphone où tourne le chrono.
 - Chrono et saisie manuelle demandent **confirmation** (boîte de dialogue) avant fusion ;
   l'import CSV fusionne automatiquement et compte les fusions dans le toast.
 
@@ -296,7 +301,7 @@ Chaque course a une source (`src`) : **`chrono`** (chronométrée dans l'app),
    e-mail/SMS (Twilio, SendGrid…). Lien « Continuer sans compte » = mode 100 % local.
    « Se déconnecter » dans les réglages. Le hash de contact est un hash local (démo,
    non cryptographique). Code valable 10 min, 5 essais max, renvoi avec compte à rebours 30 s.
-1. **Course** — saisie du prix en très gros ; pastilles des 5 zones avec le temps
+1. **Course** — saisie du prix en très gros, **sans virgule** (façon terminal de paiement : `903` → 9,03 €, les 2 derniers chiffres = centimes ; idem pour le prix et le bonus de l'ajout manuel, `centsInput()`) ; pastilles des 5 zones avec le temps
    restant avant chaque changement de zone ; boutons **Chrono <Plateforme>** (noir Uber,
    vert Bolt, etc.) activés dès qu'un prix est saisi. **Si un chrono est déjà en cours,
    cliquer sur l'onglet Course ramène au chrono** (avec un toast), jamais à la saisie.
