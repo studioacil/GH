@@ -400,6 +400,18 @@ const zoneToggles = $('zoneToggles'), monthFilter = $('monthFilter'), sortSel = 
 const anaPeriodSel = $('anaPeriod'), anaKpis = $('anaKpis'), anaChartTaux = $('anaChartTaux'), anaZonesEl = $('anaZones'), anaHoursEl = $('anaHours'), anaPlatsEl = $('anaPlats'), anaRecordsEl = $('anaRecords'), anaCommissionEl = $('anaCommission'), anaTips = $('anaTips');
 const manDetails = $('manualDetails'), manSummary = $('manualSummary'), manPrice = $('manPrice'), manBonus = $('manBonus'), manDate = $('manDate'), phaseFields = $('phaseFields');
 const manAdd = $('manAdd'), manCancelEdit = $('manCancelEdit');
+
+// Saisie des montants « façon terminal de paiement » : on tape seulement des chiffres,
+// les 2 derniers sont les centimes (9 → 0,09 · 90 → 0,90 · 903 → 9,03). Pas besoin de virgule.
+// Branché AVANT les autres écouteurs « input » pour qu'ils lisent déjà le montant formaté.
+function centsInput(el) {
+  el.setAttribute('inputmode', 'numeric');
+  el.addEventListener('input', () => {
+    const digits = String(el.value).replace(/\D/g, '').replace(/^0+/, '').slice(0, 6); // max 9 999,99 €
+    el.value = digits ? (Number(digits) / 100).toFixed(2).replace('.', ',') : '';
+  });
+}
+[priceInput, manPrice, manBonus].forEach(centsInput);
 const importTripsBtn = $('importTripsBtn'), importTripsFile = $('importTripsFile');
 const importInvoicesBtn = $('importInvoicesBtn'), importInvoicesFile = $('importInvoicesFile');
 const importPaymentsBtn = $('importPaymentsBtn'), importPaymentsFile = $('importPaymentsFile');
@@ -1730,8 +1742,8 @@ function startEdit(id) {
   if (!r) return;
   editingId = id;
   const ph = phasesOf(r);
-  manPrice.value = String(r.price).replace('.', ',');
-  manBonus.value = r.bonus > 0 ? String(r.bonus).replace('.', ',') : '';
+  manPrice.value = fmtNum(r.price, 2); // format « 13,81 » attendu par la saisie en centimes
+  manBonus.value = r.bonus > 0 ? fmtNum(r.bonus, 2) : '';
   manDate.value = toLocalInputValue(new Date(r.date));
   manPhaseEls.forEach((els, i) => {
     const p = ph[i] || { sec: 0 };

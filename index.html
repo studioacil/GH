@@ -204,7 +204,7 @@
     <p class="subtitle" id="headerSub"></p>
 
     <div class="hero">
-      <input id="priceInput" class="heroInput" inputmode="decimal" placeholder="0,00 €" autocomplete="off" />
+      <input id="priceInput" class="heroInput" type="text" inputmode="numeric" placeholder="0,00 €" autocomplete="off" />
     </div>
     <div class="zonePills" id="zonePills"></div>
     <div class="quickRow" id="quickRow"></div>
@@ -283,8 +283,8 @@
     <details class="manual glass" id="manualDetails">
       <summary id="manualSummary">Ajouter une course manuellement</summary>
       <div class="manualGrid">
-        <label class="fld"><span>Prix (€)</span><input id="manPrice" class="inpGlass" type="number" inputmode="decimal" step="0.01" min="0" placeholder="15,24" /></label>
-        <label class="fld"><span>Bonus (€) — affiché à part</span><input id="manBonus" class="inpGlass" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00" /></label>
+        <label class="fld"><span>Prix (€)</span><input id="manPrice" class="inpGlass" type="text" inputmode="numeric" autocomplete="off" placeholder="1524 → 15,24" /></label>
+        <label class="fld"><span>Bonus (€) — affiché à part</span><input id="manBonus" class="inpGlass" type="text" inputmode="numeric" autocomplete="off" placeholder="0,00" /></label>
         <label class="fld"><span>Date et heure de la course</span><input id="manDate" class="inpGlass" type="datetime-local" /></label>
         <div id="phaseFields" class="phaseFields"></div>
       </div>

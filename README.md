@@ -301,7 +301,7 @@ Chaque course a une source (`src`) : **`chrono`** (chronométrée dans l'app),
    e-mail/SMS (Twilio, SendGrid…). Lien « Continuer sans compte » = mode 100 % local.
    « Se déconnecter » dans les réglages. Le hash de contact est un hash local (démo,
    non cryptographique). Code valable 10 min, 5 essais max, renvoi avec compte à rebours 30 s.
-1. **Course** — saisie du prix en très gros ; pastilles des 5 zones avec le temps
+1. **Course** — saisie du prix en très gros, **sans virgule** (façon terminal de paiement : `903` → 9,03 €, les 2 derniers chiffres = centimes ; idem pour le prix et le bonus de l'ajout manuel, `centsInput()`) ; pastilles des 5 zones avec le temps
    restant avant chaque changement de zone ; boutons **Chrono <Plateforme>** (noir Uber,
    vert Bolt, etc.) activés dès qu'un prix est saisi. **Si un chrono est déjà en cours,
    cliquer sur l'onglet Course ramène au chrono** (avec un toast), jamais à la saisie.
