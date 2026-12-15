@@ -1133,7 +1133,17 @@ const SRC_META = {
   csv: { icon: 'up', label: 'csv' },
 };
 function srcOf(r) { return r.src || (r.extId ? 'csv' : 'manuel'); }
-function srcBadge(r) { const m = SRC_META[srcOf(r)] || SRC_META.manuel; return ico(m.icon, 0.9) + ' ' + m.label; }
+// Source d'un champ ('prix' | 'app' | 'course') : précisée après une fusion, sinon la source de la course
+function fieldSrc(r, f) { return (r.srcs && r.srcs[f]) || srcOf(r); }
+function srcBadge(r) {
+  const m = SRC_META[srcOf(r)] || SRC_META.manuel;
+  // Course fusionnée : on affiche toutes les sources utilisées (ex. « chrono + csv »)
+  const all = Array.from(new Set([srcOf(r)].concat(Object.values(r.srcs || {}))))
+    .sort((a, b) => ['chrono', 'manuel', 'csv'].indexOf(a) - ['chrono', 'manuel', 'csv'].indexOf(b));
+  const label = all.length > 1 ? all.map((s) => (SRC_META[s] || SRC_META.manuel).label).join(' + ') : m.label;
+  const tip = r.srcs && all.length > 1 ? ' title="Approche : ' + fieldSrc(r, 'app') + ' · course : ' + fieldSrc(r, 'course') + ' · prix : ' + fieldSrc(r, 'prix') + '"' : '';
+  return '<span' + tip + '>' + ico(m.icon, 0.9) + ' ' + label + '</span>';
+}
 /* Doublon = même prix (± max(1 €, 10 %)) et début OU fin à ± 20 min. */
 function findDup(cand) {
   const t = new Date(cand.date).getTime();
@@ -1155,19 +1165,26 @@ function findDup(cand) {
 /* Fusionne `inc` ({date, price, phases, src, extId?, meta?, platform?}) dans `existing`
    champ par champ selon les priorités de source. Retourne la liste des champs pris à inc. */
 function mergeRide(existing, inc) {
-  const sEx = srcOf(existing), sIn = inc.src || 'csv';
+  const sIn = inc.src || 'csv';
+  // Source de CHAQUE champ (prix / approche / course), mémorisée dans existing.srcs :
+  // une course chrono fusionnée avec le CSV garde « approche = chrono » même si on réimporte,
+  // et recomputeApproches() ne l'écrase plus.
+  existing.srcs = existing.srcs || {};
   const kept = [];
-  if ((SRC_RANK_PRICE[sIn] || 0) > (SRC_RANK_PRICE[sEx] || 0)) { existing.price = inc.price; kept.push('prix'); }
+  if ((SRC_RANK_PRICE[sIn] || 0) > (SRC_RANK_PRICE[fieldSrc(existing, 'prix')] || 0)) { existing.price = inc.price; existing.srcs.prix = sIn; kept.push('prix'); }
+  else if (!existing.srcs.prix) existing.srcs.prix = srcOf(existing);
   const phEx = (existing.phases && existing.phases.length) ? existing.phases : null;
   const phIn = inc.phases || [];
   if (!phEx) {
-    if (phIn.length) { existing.phases = phIn.map((q) => ({ label: q.label, icon: q.icon, sec: q.sec })); kept.push('phases'); }
+    if (phIn.length) { existing.phases = phIn.map((q) => ({ label: q.label, icon: q.icon, sec: q.sec })); existing.srcs.app = sIn; existing.srcs.course = sIn; kept.push('phases'); }
   } else {
     const merged = phEx.map((p, i) => {
       const q = phIn[i] || phIn.find((x) => x.label === p.label);
       if (!q) return p;
-      const rank = i === 0 ? SRC_RANK_APP : SRC_RANK_COURSE; // phase 0 = approche, le reste = course
-      if ((rank[sIn] || 0) > (rank[sEx] || 0)) { kept.push(p.label); return { label: p.label, icon: p.icon || q.icon, sec: q.sec }; }
+      const f = i === 0 ? 'app' : 'course'; // phase 0 = approche, le reste = course
+      const rank = i === 0 ? SRC_RANK_APP : SRC_RANK_COURSE;
+      if ((rank[sIn] || 0) > (rank[fieldSrc(existing, f)] || 0)) { kept.push(p.label); existing.srcs[f] = sIn; return { label: p.label, icon: p.icon || q.icon, sec: q.sec }; }
+      if (!existing.srcs[f]) existing.srcs[f] = srcOf(existing);
       return p;
     });
     phIn.forEach((q) => { if (!merged.find((x) => x.label === q.label)) { merged.push({ label: q.label, icon: q.icon, sec: q.sec }); kept.push(q.label); } });
@@ -1846,6 +1863,7 @@ function recomputeApproches() {
   let n = 0;
   for (const r of rides) {
     if (!r.meta || !r.meta.begin) continue;
+    if (fieldSrc(r, 'app') !== 'csv') continue; // approche chronométrée (ou saisie) : on n'y touche jamais
     const reqT = new Date(r.date).getTime();
     const beginT = new Date(r.meta.begin).getTime();
     const app = approchePour(reqT, beginT, r.meta.eta || 0);
